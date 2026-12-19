@@ -70,7 +70,11 @@ function splitFirstColon(line) {
 
 function resolveField(rawKey, schema) {
   const key = slugify(String(rawKey || '').replace(/^\*\*|\*\*$/g, ''), '');
-  return schema.find(field => field.key === key || slugify(field.label, '') === key) || null;
+  // Prefer an exact key over another field's matching label (important when a
+  // legacy custom "age" field coexists with the built-in NPC Age field).
+  return schema.find(field => field.key === key)
+    || schema.find(field => slugify(field.label, '') === key)
+    || null;
 }
 
 function cleanValue(rawValue, maxFieldChars, notices, label) {

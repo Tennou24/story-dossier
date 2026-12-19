@@ -26,18 +26,19 @@ export class SchemaEditor {
         <span class="sd-spacer"></span>
         <button type="button" data-schema-action="reset">Reset Schema to Default</button>
       </div>
-      <small class="sd-muted">AI Mutable allows automatic delta updates; AI Immutable blocks them. Manual values always remain editable. Renaming a key migrates saved NPC values, locks, and undo entries on the active card. Deleting or disabling a field archives its values instead of deleting them.</small>
+      <small class="sd-muted">AI Mutable allows automatic delta updates; AI Immutable blocks them. Enable AI Mutable on Age for aging and time skips. Manual values always remain editable. Renaming a key migrates saved NPC values, locks, and undo entries on the active card. Deleting or disabling a field archives its values instead of deleting them.</small>
       <div>${schema.map((field, index) => this.fieldTemplate(field, index, schema.length)).join('')}</div>
     </div>`;
   }
 
   fieldTemplate(field, index, total) {
     const key = escapeHtml(field.key);
+    const identity = Boolean(field.storageKey);
     return `<section class="sd-schema-row" data-schema-index="${index}">
       <div class="sd-grid sd-grid-2">
         <label>Label <input data-schema-prop="label" value="${escapeHtml(field.label)}" maxlength="100"></label>
-        <label>Key <input data-schema-prop="key" value="${key}" maxlength="64" title="Lowercase letters, numbers, and underscores. Saved values on the active card migrate when you rename this."></label>
-        <label>Type <select data-schema-prop="type">
+        <label>Key <input data-schema-prop="key" value="${key}" maxlength="64" title="${identity ? 'Changes the delta key while preserving the stored identity value and undo history.' : 'Lowercase letters, numbers, and underscores. Saved values on the active card migrate when you rename this.'}"></label>
+        <label>Type <select data-schema-prop="type" ${identity ? 'disabled title="Built-in identity fields are always text."' : ''}>
           <option value="text" ${field.type === 'text' ? 'selected' : ''}>Text</option>
           <option value="list" ${field.type === 'list' ? 'selected' : ''}>List</option>
         </select></label>
@@ -45,13 +46,14 @@ export class SchemaEditor {
       </div>
       <label class="sd-field">Prompt hint <textarea data-schema-prop="hint" rows="2" maxlength="500">${escapeHtml(field.hint)}</textarea></label>
       <div class="sd-schema-controls">
+        ${identity ? '<span class="sd-badge">IDENTITY</span>' : ''}
         <label><input type="checkbox" data-schema-prop="enabled" ${field.enabled ? 'checked' : ''}> Enabled</label>
         <button type="button" class="sd-small sd-mutability ${field.mutable ? 'sd-mutable-on' : 'sd-mutable-off'}" data-schema-action="toggle-mutable" aria-pressed="${field.mutable}" title="Toggle whether AI deltas may update this field">${field.mutable ? 'AI Mutable' : 'AI Immutable'}</button>
         <label><input type="checkbox" data-schema-prop="blur" ${field.blur ? 'checked' : ''}> Blur in UI</label>
         <span class="sd-spacer"></span>
         <button type="button" class="sd-small sd-icon-button" data-schema-action="up" title="Move up" ${index === 0 ? 'disabled' : ''}>↑</button>
         <button type="button" class="sd-small sd-icon-button" data-schema-action="down" title="Move down" ${index === total - 1 ? 'disabled' : ''}>↓</button>
-        <button type="button" class="sd-small sd-danger" data-schema-action="delete">Delete</button>
+        <button type="button" class="sd-small sd-danger" data-schema-action="delete" ${identity ? 'disabled title="Built-in identity fields can be disabled, but not deleted."' : ''}>Delete</button>
       </div>
     </section>`;
   }
@@ -129,7 +131,7 @@ export class SchemaEditor {
       if (newKey === oldKey) { input.value = oldKey; return; }
       let card;
       try {
-        card = renameFieldKey(this.controller.getCard(), oldKey, newKey);
+        card = renameFieldKey(this.controller.getCard(), oldKey, newKey, { storageKey: field.storageKey || null });
       } catch (error) {
         this.controller.notify(error.message, 'warning');
         input.value = oldKey;

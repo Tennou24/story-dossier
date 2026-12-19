@@ -3,7 +3,13 @@ export const EXTENSION_NAME = 'third-party/story-dossier';
 export const PROMPT_KEYS = Object.freeze({ rules: 'sd_npc_rules', state: 'sd_npc_state' });
 export const CARD_DATA_VERSION = 1;
 
+export const DEFAULT_IDENTITY_SCHEMA = [
+  { key: 'age', storageKey: 'age', label: 'Age', type: 'text', enabled: true, mutable: false, blur: false, maxHint: 'number or short description', hint: 'Current age. Enable AI Mutable for aging, time skips, and long-running stories.' },
+  { key: 'gender', storageKey: 'gender', label: 'Gender', type: 'text', enabled: true, mutable: false, blur: false, maxHint: 'concise', hint: 'Current gender or presentation.' },
+];
+
 export const DEFAULT_MEGUMIN_SCHEMA = [
+  ...DEFAULT_IDENTITY_SCHEMA,
   { key: 'role', label: 'Role', type: 'text', enabled: true, mutable: true, blur: false, maxHint: '≤12 words', hint: 'Current occupation, faction, or story role.' },
   { key: 'read_on_pc', label: 'Read on the PC', type: 'text', enabled: true, mutable: true, blur: false, maxHint: '≤18 words', hint: 'How this NPC currently views, trusts, or reads the PC.' },
   { key: 'agenda', label: 'Agenda', type: 'text', enabled: true, mutable: true, blur: false, maxHint: '≤18 words', hint: 'What they actively want or are trying to do right now.' },
@@ -44,7 +50,7 @@ Updatable fields:
 {{mutable_fields}}`;
 
 export const DEFAULT_SETTINGS = {
-  version: 1,
+  version: 2,
   enabled: true,
   autoUpdate: true,
   npcScanWindow: 4,

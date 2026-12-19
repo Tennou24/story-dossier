@@ -1,5 +1,6 @@
 import {
   CARD_DATA_VERSION,
+  DEFAULT_IDENTITY_SCHEMA,
   DEFAULT_MEGUMIN_SCHEMA,
   DEFAULT_SETTINGS,
   EXTENSION_KEY,
@@ -25,16 +26,21 @@ export function createEmptyCardData() {
 function sanitizeSchema(input) {
   if (!Array.isArray(input)) return deepClone(DEFAULT_MEGUMIN_SCHEMA);
   const used = new Set();
+  const usedStorage = new Set();
   const schema = [];
   for (const raw of input) {
     if (!isPlainObject(raw)) continue;
     let key = slugify(raw.key || raw.label, '');
     if (!key || used.has(key)) continue;
     used.add(key);
+    let storageKey = ['age', 'gender'].includes(raw.storageKey) ? raw.storageKey : null;
+    if (storageKey && usedStorage.has(storageKey)) storageKey = null;
+    if (storageKey) usedStorage.add(storageKey);
     schema.push({
       key,
+      ...(storageKey ? { storageKey } : {}),
       label: String(raw.label || key).slice(0, 100),
-      type: raw.type === 'list' ? 'list' : 'text',
+      type: !storageKey && raw.type === 'list' ? 'list' : 'text',
       enabled: raw.enabled !== false,
       mutable: raw.mutable === true,
       blur: raw.blur === true,
@@ -45,10 +51,24 @@ function sanitizeSchema(input) {
   return schema;
 }
 
+function addIdentityFields(schema) {
+  const additions = [];
+  for (const defaultField of DEFAULT_IDENTITY_SCHEMA) {
+    if (schema.some(field => field.storageKey === defaultField.storageKey)) continue;
+    const field = deepClone(defaultField);
+    // A pre-v2 custom field may already use "age" or "gender". Preserve it and
+    // give the built-in identity field a distinct key rather than orphaning data.
+    if ([...schema, ...additions].some(item => item.key === field.key)) field.key = `npc_${field.key}`;
+    additions.push(field);
+  }
+  return [...additions, ...schema];
+}
+
 export function normalizeSettings(input = {}) {
   const source = isPlainObject(input) ? input : {};
+  const sourceVersion = Number(source.version) || 1;
   const merged = { ...deepClone(DEFAULT_SETTINGS), ...source };
-  merged.version = 1;
+  merged.version = 2;
   merged.enabled = merged.enabled !== false;
   merged.autoUpdate = merged.autoUpdate !== false;
   merged.npcScanWindow = clampNumber(merged.npcScanWindow, 1, 15, 4);
@@ -67,6 +87,7 @@ export function normalizeSettings(input = {}) {
   merged.knownIndexHeader = String(merged.knownIndexHeader || '[Known NPCs]');
   merged.dossiersHeader = String(merged.dossiersHeader || '[Active NPC Dossiers]');
   merged.fieldSchema = sanitizeSchema(merged.fieldSchema);
+  if (sourceVersion < 2) merged.fieldSchema = addIdentityFields(merged.fieldSchema);
   for (const key of ['blockMainCharAndUser', 'stripHistoricalDeltas', 'stripTextCompletion', 'hideRawTagsInChat', 'showDeltaPill', 'blurSecrets', 'includeKnownIndex', 'numberListFields']) {
     merged[key] = merged[key] !== false;
   }

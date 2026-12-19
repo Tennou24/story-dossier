@@ -22,6 +22,37 @@ function fieldFor(schema, key) {
   return schema.find(field => field.key === key);
 }
 
+function identityStorageKey(field) {
+  return ['age', 'gender'].includes(field?.storageKey) ? field.storageKey : null;
+}
+
+// Age and Gender have stable top-level storage for backward compatibility, but
+// use normal schema keys in deltas, locks, prompts, and undo records.
+export function getNpcFieldValue(npc, field) {
+  const storageKey = identityStorageKey(field);
+  return storageKey ? npc?.[storageKey] : npc?.fields?.[field?.key];
+}
+
+export function setNpcFieldValue(npc, field, value) {
+  const storageKey = identityStorageKey(field);
+  if (storageKey) npc[storageKey] = String(value ?? '');
+  else {
+    npc.fields ||= {};
+    npc.fields[field.key] = value;
+  }
+}
+
+function deleteNpcFieldValue(npc, field) {
+  const storageKey = identityStorageKey(field);
+  if (storageKey) npc[storageKey] = '';
+  else delete npc.fields?.[field?.key];
+}
+
+function fieldLogMetadata(field) {
+  const storageKey = identityStorageKey(field);
+  return storageKey ? { storageKey } : {};
+}
+
 function lockReason(npc, field) {
   if (!field) return 'unknown field';
   if (!field.enabled) return 'disabled field';
@@ -77,6 +108,9 @@ export function applyDelta(cardData, parsed, {
   const items = [];
   const notices = deepClone(parsed.notices || []);
   const now = Date.now();
+  const identityFields = fieldSchema.filter(field => identityStorageKey(field));
+  const identityHeaderEnabled = key => !identityFields.length
+    || identityFields.some(field => field.storageKey === key && field.enabled);
 
   if (!parsed.truncated) {
     for (const operation of parsed.operations.filter(operation => operation.type === 'NEW')) {
@@ -105,8 +139,8 @@ export function applyDelta(cardData, parsed, {
       const npc = {
         id,
         name: forms.name,
-        age: String(operation.age || ''),
-        gender: String(operation.gender || ''),
+        age: identityHeaderEnabled('age') ? String(operation.age || '') : '',
+        gender: identityHeaderEnabled('gender') ? String(operation.gender || '') : '',
         aliases,
         pinned: false,
         disabled: false,
@@ -121,7 +155,7 @@ export function applyDelta(cardData, parsed, {
           notices.push({ type: 'SKIP', npcName: npc.name, key, message: `Skipped disabled field: ${key}` });
           continue;
         }
-        npc.fields[key] = coerceFieldValue(rawValue, field.type);
+        setNpcFieldValue(npc, field, coerceFieldValue(rawValue, field.type));
       }
       card.npcs[id] = npc;
       items.push(newLogItem('NEW', npc, { before: null, after: deepClone(npc) }));
@@ -186,10 +220,10 @@ export function applyDelta(cardData, parsed, {
       }
       const key = action.key;
       if (action.type === 'SET') {
-        const before = npc.fields[key] ?? (field.type === 'list' ? [] : '');
+        const before = getNpcFieldValue(npc, field) ?? (field.type === 'list' ? [] : '');
         const after = coerceFieldValue(action.value, field.type);
-        npc.fields[key] = after;
-        addUpdateItem(items, npc, 'SET', key, before, after);
+        setNpcFieldValue(npc, field, after);
+        addUpdateItem(items, npc, 'SET', key, before, after, fieldLogMetadata(field));
         continue;
       }
       if (action.type === 'ADD') {
@@ -209,9 +243,9 @@ export function applyDelta(cardData, parsed, {
       }
       if (action.type === 'REM') {
         if (field.type === 'text') {
-          const before = npc.fields[key] ?? '';
-          npc.fields[key] = '';
-          addUpdateItem(items, npc, 'REM', key, before, '', { value: before });
+          const before = getNpcFieldValue(npc, field) ?? '';
+          setNpcFieldValue(npc, field, '');
+          addUpdateItem(items, npc, 'REM', key, before, '', { value: before, ...fieldLogMetadata(field) });
           continue;
         }
         const before = Array.isArray(npc.fields[key]) ? [...npc.fields[key]] : coerceFieldValue(npc.fields[key], 'list');
@@ -268,12 +302,12 @@ export function rollbackItem(card, item) {
   if (!npc) return { changed: false, undone: true, notice: `NPC already absent: ${item.npcName}` };
 
   if (item.type === 'SET') {
-    const current = npc.fields[item.key] ?? (Array.isArray(item.after) ? [] : '');
+    const current = getNpcFieldValue(npc, item) ?? (Array.isArray(item.after) ? [] : '');
     if (!deepEqual(current, item.after)) {
       return { changed: false, undone: true, notice: `Preserved manual edit: ${item.npcName} / ${item.key}` };
     }
-    if (item.before === undefined || item.before === null) delete npc.fields[item.key];
-    else npc.fields[item.key] = deepClone(item.before);
+    if (item.before === undefined || item.before === null) deleteNpcFieldValue(npc, item);
+    else setNpcFieldValue(npc, item, deepClone(item.before));
   } else if (item.type === 'ADD') {
     const list = Array.isArray(npc.fields[item.key]) ? [...npc.fields[item.key]] : [];
     let index = -1;
@@ -293,11 +327,11 @@ export function rollbackItem(card, item) {
         npc.fields[item.key] = list;
       }
     } else {
-      const current = npc.fields[item.key] ?? '';
+      const current = getNpcFieldValue(npc, item) ?? '';
       if (current !== item.after && !isEmptyValue(current)) {
         return { changed: false, undone: true, notice: `Preserved manual edit: ${item.npcName} / ${item.key}` };
       }
-      npc.fields[item.key] = deepClone(item.before);
+      setNpcFieldValue(npc, item, deepClone(item.before));
     }
   }
   npc.updatedAt = Date.now();
@@ -333,10 +367,10 @@ function reapplyItem(card, item) {
   }
   if (!npc) return { changed: false, applied: false, notice: `Cannot re-apply; NPC absent: ${item.npcName}` };
   if (item.type === 'SET') {
-    const current = npc.fields[item.key] ?? (Array.isArray(item.before) ? [] : '');
+    const current = getNpcFieldValue(npc, item) ?? (Array.isArray(item.before) ? [] : '');
     if (deepEqual(current, item.after)) return { changed: false, applied: true };
     if (!deepEqual(current, item.before)) return { changed: false, applied: false, notice: `Preserved manual edit: ${item.npcName} / ${item.key}` };
-    npc.fields[item.key] = deepClone(item.after);
+    setNpcFieldValue(npc, item, deepClone(item.after));
   } else if (item.type === 'ADD') {
     const list = Array.isArray(npc.fields[item.key]) ? [...npc.fields[item.key]] : [];
     if (!list.some(value => deepEqual(value, item.value))) {
@@ -353,11 +387,11 @@ function reapplyItem(card, item) {
         npc.fields[item.key] = list;
       }
     } else {
-      const current = npc.fields[item.key] ?? '';
+      const current = getNpcFieldValue(npc, item) ?? '';
       if (!deepEqual(current, item.before) && !deepEqual(current, item.after)) {
         return { changed: false, applied: false, notice: `Preserved manual edit: ${item.npcName} / ${item.key}` };
       }
-      npc.fields[item.key] = deepClone(item.after);
+      setNpcFieldValue(npc, item, deepClone(item.after));
     }
   }
   npc.updatedAt = Date.now();
@@ -415,10 +449,10 @@ export function convertFieldType(cardData, key, type) {
   return card;
 }
 
-function renameNpcField(npc, oldKey, newKey) {
+function renameNpcField(npc, oldKey, newKey, moveValue = true) {
   if (!npc || typeof npc !== 'object') return;
   const fields = npc.fields || {};
-  if (Object.hasOwn(fields, oldKey)) {
+  if (moveValue && Object.hasOwn(fields, oldKey)) {
     if (Object.hasOwn(fields, newKey)) {
       throw new Error(`Cannot rename ${oldKey} to ${newKey}: ${npc.name || 'an NPC'} already has values for both keys.`);
     }
@@ -430,22 +464,25 @@ function renameNpcField(npc, oldKey, newKey) {
   }
 }
 
-export function renameFieldKey(cardData, oldKey, newKey) {
+export function renameFieldKey(cardData, oldKey, newKey, { storageKey = null } = {}) {
   if (!oldKey || !newKey) throw new Error('Field keys cannot be empty.');
   const card = deepClone(cardData);
   if (oldKey === newKey) return card;
+  const moveValue = !identityStorageKey({ storageKey });
   const npcSnapshots = card.opLog.flatMap(op => op.items || []).filter(item => item.type === 'NEW').map(item => item.after);
   // Validate every conflict before mutating the clone, so a failed rename is atomic.
-  for (const npc of [...Object.values(card.npcs), ...npcSnapshots]) {
-    if (Object.hasOwn(npc?.fields || {}, oldKey) && Object.hasOwn(npc?.fields || {}, newKey)) {
-      throw new Error(`Cannot rename ${oldKey} to ${newKey}: ${npc.name || 'an NPC'} already has values for both keys.`);
+  if (moveValue) {
+    for (const npc of [...Object.values(card.npcs), ...npcSnapshots]) {
+      if (Object.hasOwn(npc?.fields || {}, oldKey) && Object.hasOwn(npc?.fields || {}, newKey)) {
+        throw new Error(`Cannot rename ${oldKey} to ${newKey}: ${npc.name || 'an NPC'} already has values for both keys.`);
+      }
     }
   }
-  for (const npc of Object.values(card.npcs)) renameNpcField(npc, oldKey, newKey);
+  for (const npc of Object.values(card.npcs)) renameNpcField(npc, oldKey, newKey, moveValue);
   for (const op of card.opLog) {
     for (const item of op.items || []) {
       if (item.key === oldKey) item.key = newKey;
-      if (item.type === 'NEW') renameNpcField(item.after, oldKey, newKey);
+      if (item.type === 'NEW') renameNpcField(item.after, oldKey, newKey, moveValue);
     }
   }
   return card;

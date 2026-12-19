@@ -1,4 +1,4 @@
-import { makeManualNpc, mergeNpcs } from '../npcBank.js';
+import { getNpcFieldValue, makeManualNpc, mergeNpcs, setNpcFieldValue } from '../npcBank.js';
 import { estimateTokens, copyText, deepClone, downloadJson, escapeHtml, formatTimestamp, normalizeName, readJsonFile, uniqueStrings } from '../utils.js';
 import { PromptEditor } from './promptEditor.js';
 import { SchemaEditor } from './schemaEditor.js';
@@ -150,11 +150,7 @@ export class ManagerModal {
     const otherNpcs = Object.values(card.npcs).filter(other => other.id !== npc.id);
     return `<div class="sd-stack" data-npc-id="${escapeHtml(npc.id)}">
       <div class="sd-row"><button type="button" data-manager-action="back">← NPC Bank</button><strong>${this.editorIsNew ? 'New NPC' : 'Edit Dossier'}</strong><span class="sd-spacer"></span><button type="button" class="sd-primary" data-manager-action="save">Save Dossier</button></div>
-      <div class="sd-grid sd-grid-3">
-        <label>Name <input data-edit-prop="name" value="${escapeHtml(npc.name)}" required></label>
-        <label>Age <input data-edit-prop="age" value="${escapeHtml(npc.age)}"></label>
-        <label>Gender <input data-edit-prop="gender" value="${escapeHtml(npc.gender)}"></label>
-      </div>
+      <label class="sd-field">Name <input data-edit-prop="name" value="${escapeHtml(npc.name)}" required></label>
       <label class="sd-field">Aliases (comma-separated) <input data-edit-prop="aliases" value="${escapeHtml((npc.aliases || []).join(', '))}"></label>
       <div class="sd-schema-controls"><label><input type="checkbox" data-edit-prop="pinned" ${npc.pinned ? 'checked' : ''}> Always inject (pinned)</label><label><input type="checkbox" data-edit-prop="disabled" ${npc.disabled ? 'checked' : ''}> Disabled / archived</label></div>
       ${schema.filter(field => field.enabled).map(field => this.fieldEditorTemplate(field, npc)).join('')}
@@ -169,7 +165,7 @@ export class ManagerModal {
 
   fieldEditorTemplate(field, npc) {
     const locked = !field.mutable || (npc.lockedOverride || []).includes(field.key);
-    const value = npc.fields[field.key] ?? (field.type === 'list' ? [] : '');
+    const value = getNpcFieldValue(npc, field) ?? (field.type === 'list' ? [] : '');
     const blurred = field.blur && this.controller.getSettings().blurSecrets;
     const control = field.type === 'list'
       ? `<div class="sd-chips">${(Array.isArray(value) ? value : [value]).filter(Boolean).map((item, index) => `<span class="sd-chip"><span>${escapeHtml(item)}</span><button type="button" data-manager-action="remove-list-item" data-key="${escapeHtml(field.key)}" data-index="${index}" aria-label="Remove item">×</button></span>`).join('')}</div><div class="sd-row"><input data-new-list-item="${escapeHtml(field.key)}" placeholder="Add list item"><button type="button" class="sd-small" data-manager-action="add-list-item" data-key="${escapeHtml(field.key)}">Add</button></div>`
@@ -389,7 +385,9 @@ export class ManagerModal {
       if (key === 'aliases') this.editDraft.aliases = uniqueStrings(prop.value.split(','));
       else this.editDraft[key] = prop.type === 'checkbox' ? prop.checked : prop.value;
     } else if (field) {
-      this.editDraft.fields[field.dataset.editField] = field.value;
+      const definition = this.controller.getSettings().fieldSchema.find(item => item.key === field.dataset.editField);
+      if (definition) setNpcFieldValue(this.editDraft, definition, field.value);
+      else this.editDraft.fields[field.dataset.editField] = field.value;
     } else if (archived) {
       this.editDraft.fields[archived.dataset.archivedKey] = archived.dataset.wasList === 'true'
         ? archived.value.split('\n').map(item => item.trim()).filter(Boolean)

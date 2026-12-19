@@ -17,7 +17,9 @@ export function buildRulesPrompt(settings) {
   const enabled = settings.fieldSchema.filter(field => field.enabled);
   const replacements = {
     tag: settings.tagName,
-    new_fields: describeFields(enabled, true),
+    // Age and Gender already have dedicated NEW header parameters. Their keys
+    // still participate in mutable/locked UPD lists below.
+    new_fields: describeFields(enabled.filter(field => !field.storageKey), true),
     mutable_fields: describeFields(enabled.filter(field => field.mutable), false),
     locked_fields: enabled.filter(field => !field.mutable).map(field => field.key).join(', '),
     field_keys: enabled.map(field => field.key).join(', '),
@@ -47,12 +49,16 @@ function cleanPromptValue(value) {
 
 function formatDossier(npc, settings) {
   const lines = [];
-  const identity = [npc.age, npc.gender].filter(value => String(value || '').trim()).map(cleanPromptValue).join(', ');
+  const identity = ['age', 'gender'].map(storageKey => {
+    const field = settings.fieldSchema.find(item => item.storageKey === storageKey && item.enabled);
+    return field ? npc[storageKey] : '';
+  }).filter(value => String(value || '').trim()).map(cleanPromptValue).join(', ');
   const aliases = (npc.aliases || []).map(cleanPromptValue).join(', ');
   const details = [identity, aliases ? `aliases: ${aliases}` : ''].filter(Boolean).join(' | ');
   lines.push(`# ${cleanPromptValue(npc.name)}${details ? ` (${details})` : ''}`);
   for (const field of settings.fieldSchema) {
-    if (!field.enabled || !Object.hasOwn(npc.fields || {}, field.key)) continue;
+    // Enabled identity fields are rendered compactly in the heading above.
+    if (!field.enabled || field.storageKey || !Object.hasOwn(npc.fields || {}, field.key)) continue;
     const rawValue = npc.fields[field.key];
     if (isEmptyValue(rawValue)) continue;
     let value;
