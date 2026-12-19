@@ -138,13 +138,22 @@ export function clearExtensionPrompts(context, settings, lastInjected = {}) {
   return refreshExtensionPrompts(context, { ...settings, enabled: false }, emptyCard, lastInjected);
 }
 
-function stripContent(content, tags) {
-  if (typeof content === 'string') return stripDeltaTags(content, tags);
+function stripPromptDeltas(text, tags, rules) {
+  const source = String(text ?? '');
+  if (!rules || !source.includes(rules)) return stripDeltaTags(source, tags);
+  // CHAT_COMPLETION_PROMPT_READY includes our injected rules too. Strip only
+  // the surrounding history, preserving examples such as <npc_delta>...</npc_delta>
+  // that teach the model which literal tags to emit.
+  return source.split(rules).map(part => stripDeltaTags(part, tags)).join(rules);
+}
+
+function stripContent(content, tags, rules) {
+  if (typeof content === 'string') return stripPromptDeltas(content, tags, rules);
   if (Array.isArray(content)) {
     let changed = false;
     for (const part of content) {
       if (part?.type === 'text' && typeof part.text === 'string') {
-        const stripped = stripDeltaTags(part.text, tags);
+        const stripped = stripPromptDeltas(part.text, tags, rules);
         if (stripped !== part.text) { part.text = stripped; changed = true; }
       }
     }
@@ -156,14 +165,15 @@ function stripContent(content, tags) {
 export function stripOutgoingChatPrompt(eventData, settings) {
   if (!settings.stripHistoricalDeltas || !Array.isArray(eventData?.chat)) return false;
   const tags = uniqueStrings([...(settings.knownLegacyTags || []), settings.tagName]);
+  const rules = buildRulesPrompt(settings);
   let changed = false;
   for (const message of eventData.chat) {
     if (!message || !Object.hasOwn(message, 'content')) continue;
     if (typeof message.content === 'string') {
-      const stripped = stripDeltaTags(message.content, tags);
+      const stripped = stripPromptDeltas(message.content, tags, rules);
       if (stripped !== message.content) { message.content = stripped; changed = true; }
     } else if (Array.isArray(message.content)) {
-      const contentChanged = stripContent(message.content, tags) === true;
+      const contentChanged = stripContent(message.content, tags, rules) === true;
       changed = contentChanged || changed;
     }
   }
@@ -173,7 +183,8 @@ export function stripOutgoingChatPrompt(eventData, settings) {
 export function stripOutgoingTextPrompt(eventData, settings) {
   if (!settings.stripTextCompletion || typeof eventData?.prompt !== 'string') return false;
   const tags = uniqueStrings([...(settings.knownLegacyTags || []), settings.tagName]);
-  const stripped = stripDeltaTags(eventData.prompt, tags);
+  const rules = buildRulesPrompt(settings);
+  const stripped = stripPromptDeltas(eventData.prompt, tags, rules);
   if (stripped === eventData.prompt) return false;
   eventData.prompt = stripped;
   return true;
