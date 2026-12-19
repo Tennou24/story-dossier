@@ -1,0 +1,7 @@
+{
+  "display_name": "Story Dossier (NPC Bank)",
+  "loading_order": 100,
+  "js": "index.js",
+  "css": "style.css",
+  "version": "1.0.0"
+}

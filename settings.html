@@ -1,0 +1,25 @@
+<div id="story_dossier_settings" class="sd-drawer">
+  <div class="inline-drawer">
+    <div class="inline-drawer-toggle inline-drawer-header">
+      <strong>Story Dossier — NPC Bank</strong>
+      <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
+    </div>
+    <div class="inline-drawer-content">
+      <label class="sd-toggle"><input id="sd_enabled" type="checkbox"> <span>Enable NPC Dossier</span></label>
+      <label class="sd-toggle"><input id="sd_auto_update" type="checkbox"> <span>Auto-update from delta tags</span></label>
+      <div id="sd_status" class="sd-status" role="status">Loading NPC bank…</div>
+      <div class="sd-grid sd-grid-2">
+        <label>Scan Window <input id="sd_scan_window" type="number" min="1" max="15" step="1"></label>
+        <label>Max Injected <input id="sd_inject_limit" type="number" min="1" max="20" step="1"></label>
+        <label>State Depth <input id="sd_state_depth" type="number" min="0" max="10" step="1"></label>
+        <label class="sd-toggle sd-align-end"><input id="sd_blur_secrets" type="checkbox"> <span>Blur Secrets</span></label>
+      </div>
+      <div class="sd-button-row">
+        <button id="sd_open_manager" type="button" class="sd-button sd-primary">Open NPC Manager</button>
+        <button id="sd_undo_last" type="button" class="sd-button">Undo Last Update</button>
+      </div>
+      <button id="sd_clear_card" type="button" class="sd-button sd-danger">Clear Card NPCs</button>
+      <small class="sd-muted">NPCs are stored on the active character card. Group chats are not tracked.</small>
+    </div>
+  </div>
+</div>
