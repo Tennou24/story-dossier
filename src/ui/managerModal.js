@@ -175,7 +175,7 @@ export class ManagerModal {
       ? `<div class="sd-chips">${(Array.isArray(value) ? value : [value]).filter(Boolean).map((item, index) => `<span class="sd-chip"><span>${escapeHtml(item)}</span><button type="button" data-manager-action="remove-list-item" data-key="${escapeHtml(field.key)}" data-index="${index}" aria-label="Remove item">×</button></span>`).join('')}</div><div class="sd-row"><input data-new-list-item="${escapeHtml(field.key)}" placeholder="Add list item"><button type="button" class="sd-small" data-manager-action="add-list-item" data-key="${escapeHtml(field.key)}">Add</button></div>`
       : `<textarea rows="2" data-edit-field="${escapeHtml(field.key)}">${escapeHtml(value)}</textarea>`;
     return `<section class="sd-section ${blurred ? 'sd-secret' : ''}" data-field-section="${escapeHtml(field.key)}">
-      <div class="sd-field-head"><label>${escapeHtml(field.label)} <code>${escapeHtml(field.key)}</code></label><span class="sd-badge ${locked ? '' : 'sd-injected'}">${locked ? 'LOCKED' : 'EVOLVING'}</span>${blurred ? `<button type="button" class="sd-small sd-secret-toggle" data-manager-action="toggle-secret">Reveal</button>` : ''}</div>
+      <div class="sd-field-head"><label>${escapeHtml(field.label)} <code>${escapeHtml(field.key)}</code></label><span class="sd-badge ${locked ? '' : 'sd-injected'}">${locked ? 'AI IMMUTABLE' : 'AI MUTABLE'}</span>${blurred ? `<button type="button" class="sd-small sd-secret-toggle" data-manager-action="toggle-secret">Reveal</button>` : ''}</div>
       <div class="${blurred ? 'sd-secret-value' : ''}">${control}</div>
       <div class="sd-schema-controls"><label><input type="checkbox" data-lock-key="${escapeHtml(field.key)}" ${locked ? 'checked' : ''} ${!field.mutable ? 'disabled' : ''}> Lock for this NPC</label><small class="sd-muted">${escapeHtml(field.hint)}</small></div>
     </section>`;
@@ -401,7 +401,7 @@ export class ManagerModal {
       this.editDraft.lockedOverride = [...locks];
       const section = lock.closest('[data-field-section]');
       const badge = section.querySelector('.sd-field-head .sd-badge');
-      badge.textContent = lock.checked ? 'LOCKED' : 'EVOLVING';
+      badge.textContent = lock.checked ? 'AI IMMUTABLE' : 'AI MUTABLE';
       badge.classList.toggle('sd-injected', !lock.checked);
     }
   }

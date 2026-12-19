@@ -1,5 +1,5 @@
 import { DEFAULT_MEGUMIN_SCHEMA } from '../constants.js';
-import { convertFieldType } from '../npcBank.js';
+import { convertFieldType, renameFieldKey } from '../npcBank.js';
 import { deepClone, escapeHtml, slugify } from '../utils.js';
 
 export class SchemaEditor {
@@ -26,7 +26,7 @@ export class SchemaEditor {
         <span class="sd-spacer"></span>
         <button type="button" data-schema-action="reset">Reset Schema to Default</button>
       </div>
-      <small class="sd-muted">Deleting or disabling a field never removes saved NPC values. They remain editable under Archived / Unmapped Fields.</small>
+      <small class="sd-muted">AI Mutable allows automatic delta updates; AI Immutable blocks them. Manual values always remain editable. Renaming a key migrates saved NPC values, locks, and undo entries on the active card. Deleting or disabling a field archives its values instead of deleting them.</small>
       <div>${schema.map((field, index) => this.fieldTemplate(field, index, schema.length)).join('')}</div>
     </div>`;
   }
@@ -36,7 +36,7 @@ export class SchemaEditor {
     return `<section class="sd-schema-row" data-schema-index="${index}">
       <div class="sd-grid sd-grid-2">
         <label>Label <input data-schema-prop="label" value="${escapeHtml(field.label)}" maxlength="100"></label>
-        <label>Key <input value="${key}" disabled title="Keys stay stable so saved card data is not orphaned"></label>
+        <label>Key <input data-schema-prop="key" value="${key}" maxlength="64" title="Lowercase letters, numbers, and underscores. Saved values on the active card migrate when you rename this."></label>
         <label>Type <select data-schema-prop="type">
           <option value="text" ${field.type === 'text' ? 'selected' : ''}>Text</option>
           <option value="list" ${field.type === 'list' ? 'selected' : ''}>List</option>
@@ -46,7 +46,7 @@ export class SchemaEditor {
       <label class="sd-field">Prompt hint <textarea data-schema-prop="hint" rows="2" maxlength="500">${escapeHtml(field.hint)}</textarea></label>
       <div class="sd-schema-controls">
         <label><input type="checkbox" data-schema-prop="enabled" ${field.enabled ? 'checked' : ''}> Enabled</label>
-        <label><input type="checkbox" data-schema-prop="mutable" ${field.mutable ? 'checked' : ''}> Evolving / AI mutable</label>
+        <button type="button" class="sd-small sd-mutability ${field.mutable ? 'sd-mutable-on' : 'sd-mutable-off'}" data-schema-action="toggle-mutable" aria-pressed="${field.mutable}" title="Toggle whether AI deltas may update this field">${field.mutable ? 'AI Mutable' : 'AI Immutable'}</button>
         <label><input type="checkbox" data-schema-prop="blur" ${field.blur ? 'checked' : ''}> Blur in UI</label>
         <span class="sd-spacer"></span>
         <button type="button" class="sd-small sd-icon-button" data-schema-action="up" title="Move up" ${index === 0 ? 'disabled' : ''}>↑</button>
@@ -60,8 +60,8 @@ export class SchemaEditor {
     if (this.container) this.container.innerHTML = this.template();
   }
 
-  rowFromEvent(event) {
-    const row = event.target.closest('[data-schema-index]');
+  rowFromEvent(element) {
+    const row = element?.closest?.('[data-schema-index]');
     return row ? { row, index: Number(row.dataset.schemaIndex) } : null;
   }
 
@@ -90,6 +90,7 @@ export class SchemaEditor {
       const index = location.index;
       if (action === 'up' && index > 0) [schema[index - 1], schema[index]] = [schema[index], schema[index - 1]];
       if (action === 'down' && index < schema.length - 1) [schema[index + 1], schema[index]] = [schema[index], schema[index + 1]];
+      if (action === 'toggle-mutable') schema[index].mutable = !schema[index].mutable;
       if (action === 'delete') {
         const field = schema[index];
         if (!await this.controller.confirm(`Delete “${field.label}” from the schema? Existing NPC values are NOT deleted and will appear under Archived / Unmapped Fields.`)) return;
@@ -102,15 +103,45 @@ export class SchemaEditor {
 
   async onInput(event) {
     const input = event.target.closest('[data-schema-prop]');
-    if (!input || (event.type === 'input' && ['checkbox', 'select-one'].includes(input.type))) return;
-    if (event.type === 'change' && !['checkbox', 'select-one'].includes(input.type)) return;
+    if (!input) return;
+    const prop = input.dataset.schemaProp;
+    const immediate = ['checkbox', 'select-one'].includes(input.type);
+    // Key renames commit once on change, not after every keystroke.
+    if (prop === 'key' && event.type !== 'change') return;
+    if (prop !== 'key' && event.type === 'input' && immediate) return;
+    if (prop !== 'key' && event.type === 'change' && !immediate) return;
     const location = this.rowFromEvent(input);
     if (!location) return;
     const schema = deepClone(this.controller.getSettings().fieldSchema);
     const field = schema[location.index];
     if (!field) return;
-    const prop = input.dataset.schemaProp;
     const value = input.type === 'checkbox' ? input.checked : input.value;
+
+    if (prop === 'key') {
+      const oldKey = field.key;
+      const newKey = slugify(value, '');
+      const duplicate = schema.some((item, index) => index !== location.index && item.key === newKey);
+      if (!newKey || duplicate) {
+        this.controller.notify(newKey ? `The field key “${newKey}” is already in use.` : 'Use letters, numbers, or underscores for the field key.', 'warning');
+        input.value = oldKey;
+        return;
+      }
+      if (newKey === oldKey) { input.value = oldKey; return; }
+      let card;
+      try {
+        card = renameFieldKey(this.controller.getCard(), oldKey, newKey);
+      } catch (error) {
+        this.controller.notify(error.message, 'warning');
+        input.value = oldKey;
+        return;
+      }
+      field.key = newKey;
+      this.controller.updateSettings({ fieldSchema: schema });
+      await this.controller.commitCard(card, `Renamed field ${oldKey} to ${newKey}; saved values migrated.`);
+      this.render();
+      return;
+    }
+
     const oldType = field.type;
     field[prop] = value;
     this.controller.updateSettings({ fieldSchema: schema });

@@ -132,6 +132,9 @@
 .sd-badge.sd-injected { color: var(--sd-accent); border-color: var(--sd-accent); }
 .sd-badge.sd-pinned { color: var(--sd-warning); border-color: var(--sd-warning); }
 .sd-badge.sd-disabled { color: var(--sd-danger); }
+.sd-mutability { min-width: 112px; font-weight: 700; }
+.sd-mutable-on { color: var(--sd-accent) !important; border-color: var(--sd-accent) !important; }
+.sd-mutable-off { color: var(--sd-warning) !important; border-color: var(--sd-warning) !important; }
 .sd-section { border: 1px solid var(--sd-border); border-radius: 6px; padding: 10px; margin: 8px 0; }
 .sd-section > summary { min-height: 36px; cursor: pointer; font-weight: 600; }
 .sd-field-head { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 5px; }

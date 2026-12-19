@@ -415,6 +415,42 @@ export function convertFieldType(cardData, key, type) {
   return card;
 }
 
+function renameNpcField(npc, oldKey, newKey) {
+  if (!npc || typeof npc !== 'object') return;
+  const fields = npc.fields || {};
+  if (Object.hasOwn(fields, oldKey)) {
+    if (Object.hasOwn(fields, newKey)) {
+      throw new Error(`Cannot rename ${oldKey} to ${newKey}: ${npc.name || 'an NPC'} already has values for both keys.`);
+    }
+    // Preserve field order while moving the value to its new key.
+    npc.fields = Object.fromEntries(Object.entries(fields).map(([key, value]) => [key === oldKey ? newKey : key, value]));
+  }
+  if (Array.isArray(npc.lockedOverride)) {
+    npc.lockedOverride = uniqueStrings(npc.lockedOverride.map(key => key === oldKey ? newKey : key));
+  }
+}
+
+export function renameFieldKey(cardData, oldKey, newKey) {
+  if (!oldKey || !newKey) throw new Error('Field keys cannot be empty.');
+  const card = deepClone(cardData);
+  if (oldKey === newKey) return card;
+  const npcSnapshots = card.opLog.flatMap(op => op.items || []).filter(item => item.type === 'NEW').map(item => item.after);
+  // Validate every conflict before mutating the clone, so a failed rename is atomic.
+  for (const npc of [...Object.values(card.npcs), ...npcSnapshots]) {
+    if (Object.hasOwn(npc?.fields || {}, oldKey) && Object.hasOwn(npc?.fields || {}, newKey)) {
+      throw new Error(`Cannot rename ${oldKey} to ${newKey}: ${npc.name || 'an NPC'} already has values for both keys.`);
+    }
+  }
+  for (const npc of Object.values(card.npcs)) renameNpcField(npc, oldKey, newKey);
+  for (const op of card.opLog) {
+    for (const item of op.items || []) {
+      if (item.key === oldKey) item.key = newKey;
+      if (item.type === 'NEW') renameNpcField(item.after, oldKey, newKey);
+    }
+  }
+  return card;
+}
+
 export function makeManualNpc(cardData, name = 'New NPC') {
   const card = deepClone(cardData);
   const id = uniqueNpcId(card.npcs, name);

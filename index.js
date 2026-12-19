@@ -31,6 +31,7 @@ const getContext = () => {
   if (context) {
     context.extension_prompt_types ??= platformFallbacks.extension_prompt_types;
     context.extension_prompt_roles ??= platformFallbacks.extension_prompt_roles;
+    context.saveSettingsDebounced ??= platformFallbacks.saveSettingsDebounced;
     context.saveChatDebounced ??= platformFallbacks.saveChatDebounced;
   }
   return context;
