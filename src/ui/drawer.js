@@ -6,30 +6,39 @@ export class DrawerUI {
     this.root = null;
   }
 
-  async mount(context) {
-    if (document.querySelector('#story_dossier_settings')) {
-      this.root = document.querySelector('#story_dossier_settings');
-      this.bind();
-      this.update();
-      return true;
+  attach(root) {
+    if (!root) return false;
+    // Two installed copies may finish their async template loads together.
+    // Keep one bound drawer instead of leaving a second "Loading…" panel.
+    for (const candidate of document.querySelectorAll('#story_dossier_settings')) {
+      if (candidate !== root) candidate.remove();
     }
+    this.root = root;
+    this.bind();
+    this.update();
+    return true;
+  }
+
+  async mount(context) {
+    const existing = document.querySelector('#story_dossier_settings');
+    if (existing) return this.attach(existing);
     const parent = document.querySelector('#extensions_settings') || document.querySelector('#extensions_settings2');
     if (!parent) return false;
     let html;
     if (typeof context?.renderExtensionTemplateAsync === 'function') {
       html = await context.renderExtensionTemplateAsync(EXTENSION_NAME, 'settings');
     } else {
-      const response = await fetch(new URL('../settings.html', import.meta.url));
+      const response = await fetch(new URL('../../settings.html', import.meta.url));
       if (!response.ok) throw new Error(`Could not load settings template (${response.status})`);
       html = await response.text();
     }
+    // Re-check after awaiting: another copy may have mounted while fetching.
+    const raced = document.querySelector('#story_dossier_settings');
+    if (raced) return this.attach(raced);
     const template = document.createElement('template');
     template.innerHTML = html.trim();
     parent.append(template.content.cloneNode(true));
-    this.root = document.querySelector('#story_dossier_settings');
-    this.bind();
-    this.update();
-    return true;
+    return this.attach(document.querySelector('#story_dossier_settings'));
   }
 
   bind() {
@@ -51,6 +60,7 @@ export class DrawerUI {
       });
     }
     this.root.querySelector('#sd_open_manager')?.addEventListener('click', () => this.controller.openManager());
+    this.root.querySelector('#sd_parse_latest')?.addEventListener('click', () => this.controller.parseLatest());
     this.root.querySelector('#sd_undo_last')?.addEventListener('click', () => this.controller.undoLast());
     this.root.querySelector('#sd_clear_card')?.addEventListener('click', () => this.controller.clearCard());
   }
@@ -80,7 +90,7 @@ export class DrawerUI {
     else if (!identity) status.textContent = 'Disabled in group chats / no character selected.';
     else status.textContent = `${identity.character?.name || 'Active card'} · ${Object.keys(card.npcs).length} NPCs · ${meta.injectedIds.length} injected`;
     status.classList.toggle('sd-warning-text', !identity || !settings.enabled);
-    for (const id of ['#sd_open_manager', '#sd_undo_last', '#sd_clear_card']) {
+    for (const id of ['#sd_open_manager', '#sd_parse_latest', '#sd_undo_last', '#sd_clear_card']) {
       const button = this.root.querySelector(id);
       if (button) button.disabled = !identity;
     }

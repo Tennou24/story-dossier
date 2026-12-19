@@ -115,7 +115,7 @@ export class MessageCardRenderer {
     const expanded = pill.querySelector('.sd-delta-details')?.hidden === false;
     let summary = op?.summary;
     if (!summary) summary = containsDelta(message.mes, [settings.tagName])
-      ? (settings.autoUpdate ? 'NPCs: delta detected — processing…' : 'NPCs: delta not auto-applied')
+      ? (settings.autoUpdate ? 'NPCs: delta found — expand to re-parse' : 'NPCs: delta not auto-applied')
       : 'NPCs: no active delta for this swipe';
     if (op && !summary.startsWith('NPCs:')) summary = `NPCs: ${summary}`;
     pill.innerHTML = `<button type="button" class="sd-delta-toggle" data-pill-action="toggle" aria-expanded="${expanded}">${escapeHtml(summary)} ${expanded ? '▴' : '▾'}</button>

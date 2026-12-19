@@ -24,6 +24,7 @@ import { DrawerUI } from './src/ui/drawer.js';
 import { ManagerModal } from './src/ui/managerModal.js';
 import { MessageCardRenderer } from './src/ui/messageCard.js';
 
+const RUNTIME_KEY = '__story_dossier_runtime_v1__';
 let platformFallbacks = {};
 const getContext = () => {
   const context = globalThis.SillyTavern?.getContext?.();
@@ -202,6 +203,7 @@ async function parseAndApplyMessage(mesId, { force = false } = {}) {
       refreshPrompts();
       messageCards.render(mesId);
       syncLastSeen();
+      notify(`No <${settings.tagName}> block found in that reply.`, 'warning');
     }
     return false;
   }
@@ -218,7 +220,15 @@ async function parseAndApplyMessage(mesId, { force = false } = {}) {
   messageCards.render(mesId);
   syncLastSeen();
   const saved = await persistActiveCard(activeCard, avatar);
-  if (!saved) notify('NPC card write was aborted because the active card changed.', 'warning');
+  if (!saved) {
+    notify('NPC card write failed or was aborted. The active card may have changed.', 'warning');
+  } else if (parsed.truncated) {
+    notify(`NPC delta is incomplete. Add the closing </${settings.tagName}> tag, then re-parse.`, 'warning');
+  } else if (result.op.items.length) {
+    notify(`NPC Bank saved: ${result.op.summary}`, 'info');
+  } else {
+    notify(`NPCs: ${result.op.summary}`, 'warning');
+  }
   return saved;
 }
 
@@ -406,6 +416,18 @@ const controller = {
   openManager: () => manager.open(),
   openNpc: npcId => manager.open(npcId),
   reparseMessage: mesId => enqueueMutation(() => parseAndApplyMessage(mesId, { force: true })),
+  parseLatest() {
+    const chat = getContext()?.chat || [];
+    let mesId = -1;
+    for (let index = chat.length - 1; index >= 0; index--) {
+      if (!chat[index]?.is_user && !chat[index]?.is_system) { mesId = index; break; }
+    }
+    if (mesId < 0) {
+      notify('No character reply is available to parse.', 'warning');
+      return Promise.resolve(false);
+    }
+    return enqueueMutation(() => parseAndApplyMessage(mesId, { force: true }));
+  },
   testDelta(text) {
     const parsed = parseDelta(text, {
       tagName: settings.tagName,
@@ -465,13 +487,20 @@ function registerEvents(context) {
 }
 
 async function initialize() {
-  if (initialized) return;
+  if (initialized || globalThis[RUNTIME_KEY]) {
+    // Separate installation folders have separate module-level flags. Use a
+    // global lock too, otherwise both copies parse and write every reply.
+    const roots = [...document.querySelectorAll('#story_dossier_settings')];
+    for (const duplicate of roots.slice(1)) duplicate.remove();
+    return;
+  }
   const context = getContext();
   if (!context) {
     console.warn('[Story Dossier] SillyTavern.getContext() is not available yet.');
     return;
   }
   initialized = true;
+  globalThis[RUNTIME_KEY] = true;
   try {
     // ST 1.19.1 exports these from script.js but does not expose them on getContext().
     // Keep values dynamic; never substitute their numeric enum representations.
